@@ -6,7 +6,7 @@ namespace MicroPresets;
 
 internal static class MicroBindings
 {
-    private static readonly HashSet<string> KeyNames = ["New chat", "Decrease reasoning effort", "Increase reasoning effort", "Fork chat", "Push to talk", "Send message", "Open your dot", "Assign any shortcut", "Focus main chat"];
+    private static readonly HashSet<string> KeyNames = ["New chat", "Decrease reasoning effort", "Increase reasoning effort", "Fork chat", "Branch chat", "Push to talk", "Send message", "Open your dot", "Assign any shortcut", "Focus main chat"];
 
     internal static AutomationElement Open()
     {
@@ -98,33 +98,70 @@ internal static class MicroBindings
         }
     }
 
-    private static void AssignKeycap(AutomationElement root, int index, string keycap, string? action = null)
+    // Codex renamed Fork chat and its FORK keycap to Branch chat / BRANCH.
+    // BRANCH is also the name of a different keycap: never locate or reselect an
+    // icon by its display name when changing an action.
+    internal static bool SameAction(string actual, string expected)
+        => actual == expected || (actual is "Fork chat" or "Branch chat") && (expected is "Fork chat" or "Branch chat");
+
+    internal static string ActionChoice(string keycap, string action)
+        // These keycap built-ins are not global actions in current Codex.
+        // This is an explicit restore, never a fallback for a missing action.
+        => action == "Unassigned" || (keycap, action) is ("MIC1", "Push to talk") or ("CODEX", "Send message") ? "Use keycap default" : action;
+
+    internal static int FindActionIndex(string[] names, string action)
     {
+        string target = action == "Unassigned" ? "Use keycap default" : action;
+        var matches = names.Select((name, index) => (name, index)).Where(item =>
+            SameAction(item.name, target) || item.name.StartsWith(target + " ", StringComparison.Ordinal) ||
+            target == "Fork chat" && item.name.StartsWith("Branch chat ", StringComparison.Ordinal) ||
+            target == "Branch chat" && item.name.StartsWith("Fork chat ", StringComparison.Ordinal)).ToArray();
+        return matches.Length == 1 ? matches[0].index : -1;
+    }
+
+    private static T WaitForBinding<T>(Func<T?> read, string description) where T : class
+    {
+        try { return ModelSelector.WaitFor(read); }
+        catch (TimeoutException error) { throw new TimeoutException($"Codex did not expose {description}. No substitute action was selected.", error); }
+    }
+
+    private static void AssignAction(AutomationElement root, int index, string action, Action? committing = null)
+    {
+        string current = GetKeys(root)[index].Current.Name;
+        if (SameAction(current == "Assign any shortcut" ? "Unassigned" : current, action)) return;
         ModelSelector.Activate(GetKeys(root)[index]);
-        var dialog = ModelSelector.WaitFor(() => FindAny(root, ControlType.Window, "Edit keycap"));
-        var option = ModelSelector.WaitFor(() => FindAny(dialog, ControlType.Button, keycap));
-        if (option.TryGetCurrentPattern(ScrollItemPattern.Pattern, out var scroll)) ((ScrollItemPattern)scroll).ScrollIntoView();
-        ModelSelector.Activate(option);
-        ModelSelector.WaitFor(() => ((TogglePattern)option.GetCurrentPattern(TogglePattern.Pattern)).Current.ToggleState == ToggleState.On ? option : null);
-        if (action != null)
-        {
-            Thread.Sleep(300);
-            ModelSelector.Activate(FindAny(dialog, ControlType.Button, "Choose")!);
-            Thread.Sleep(250);
-            var menuItem = ModelSelector.WaitFor(() => {
-                var choices = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem)).Cast<AutomationElement>().ToArray();
-                var exact = choices.Where(e => e.Current.Name == action ||
-                    e.FindFirst(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))?.Current.Name == action).ToArray();
-                if (exact.Length == 1) return exact[0];
-                var prefixed = choices.Where(e => e.Current.Name.StartsWith(action + " ", StringComparison.Ordinal)).ToArray();
-                return prefixed.Length == 1 ? prefixed[0] : choices.SingleOrDefault(e => e.Current.Name == "Use keycap default");
-            });
-            ModelSelector.Activate(menuItem);
-            ModelSelector.WaitFor(() => FindAny(dialog, ControlType.Text, action));
-        }
+        var dialog = WaitForBinding(() => FindAny(root, ControlType.Window, "Edit keycap"), "the keycap editor");
+        string keycap = dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Button))
+            .Cast<AutomationElement>().Single(e => e.TryGetCurrentPattern(TogglePattern.Pattern, out var p) && ((TogglePattern)p).Current.ToggleState == ToggleState.On).Current.Name;
+        string choice = ActionChoice(keycap, action);
+        ModelSelector.Activate(FindAny(dialog, ControlType.Button, "Choose")
+            ?? throw new InvalidOperationException("The keycap editor has no action picker."));
+        // Newer Codex versions virtualize this list. Search before resolving the
+        // exact action; an absent action must never become Use keycap default.
+        bool searched = false;
+        var menuItem = WaitForBinding(() => {
+            var search = ModelSelector.FindVisible(root, ControlType.Edit, name => name.StartsWith("Search actions", StringComparison.Ordinal));
+            if (!searched && search != null)
+            {
+                if (!search.TryGetCurrentPattern(ValuePattern.Pattern, out var value))
+                    throw new InvalidOperationException("Codex's action search is not editable.");
+                // Current Codex also searches the legacy Fork alias.
+                ((ValuePattern)value).SetValue(choice == "Use keycap default" ? "" : choice == "Fork chat" ? "fork" : choice);
+                searched = true;
+                return null; // Re-read the filtered list after its UI update.
+            }
+            var choices = root.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.MenuItem))
+                .Cast<AutomationElement>().Where(e => !e.Current.IsOffscreen && e.Current.IsEnabled).ToArray();
+            int match = FindActionIndex(choices.Select(e => e.Current.Name).ToArray(), choice);
+            return match < 0 ? null : choices[match];
+        }, $"the requested action '{action}'");
+        ModelSelector.Activate(menuItem);
+        WaitForBinding(() => dialog.FindAll(TreeScope.Descendants, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Text))
+            .Cast<AutomationElement>().FirstOrDefault(e => SameAction(e.Current.Name, action)), $"the assigned action '{action}'");
         Thread.Sleep(150);
+        committing?.Invoke();
         ModelSelector.Activate(FindAny(dialog, ControlType.Button, "Save") ?? throw new InvalidOperationException("The keycap editor has no Save action."));
-        ModelSelector.WaitFor(() => FindAny(root, ControlType.Window, "Edit keycap") == null ? root : null);
+        WaitForBinding(() => FindAny(root, ControlType.Window, "Edit keycap") == null ? root : null, "confirmation that the keycap editor closed");
     }
 
     private sealed record NativeAssignment(string Keycap, string Action);
@@ -182,15 +219,14 @@ internal static class MicroBindings
             File.Move(path + ".tmp", path, true);
             foreach (int index in changed)
             {
-                applied.Add(index);
                 stage = $"assigning key {after[index].Position}";
                 // Reusing a keycap swaps its physical position in Codex. Keep each icon and
                 // replace its native action with a harmless composer-focus action instead.
                 // Built-in keycaps do not offer an Unassigned action.
                 var target = after[index].Enabled ? rollback[index] with { Action = "Focus main chat" } : originals[after[index].Position];
-                AssignKeycap(root, index, target.Keycap, target.Action);
+                AssignAction(root, index, target.Action, () => applied.Add(index));
                 string expected = target.Action == "Unassigned" ? "Assign any shortcut" : target.Action;
-                ModelSelector.WaitFor(() => GetKeys(root)[index].Current.Name == expected ? root : null);
+                WaitForBinding(() => SameAction(GetKeys(root)[index].Current.Name, expected) ? root : null, $"the saved action '{expected}'");
             }
             var finalKeys = GetKeys(root);
             foreach (int index in Enumerable.Range(0, 7).Except(changed))
@@ -205,11 +241,12 @@ internal static class MicroBindings
             try
             {
                 CancelEditor();
-                foreach (int index in applied.AsEnumerable().Reverse()) AssignKeycap(root, index, rollback[index].Keycap, rollback[index].Action);
+                foreach (int index in applied.AsEnumerable().Reverse()) AssignAction(root, index, rollback[index].Action);
             }
             catch (Exception restoreError)
             {
-                throw new InvalidOperationException("Assignments were not saved. Some Codex keys could not be restored; check Creator Micro settings. " + restoreError.Message, error);
+                try { CancelEditor(); } catch { /* Preserve the original failure details. */ }
+                throw new InvalidOperationException($"Assignments were not saved ({stage}: {error.Message}). Some Codex keys could not be restored; check Creator Micro settings. {restoreError.Message}", error);
             }
             throw new InvalidOperationException($"{stage}: {error.Message}", error);
         }

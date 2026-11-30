@@ -13,6 +13,22 @@ internal static class SelfTests
             Console.WriteLine("PASS: " + name);
             passed++;
         }
+        Check("missing native action never falls back to keycap default", () =>
+            MicroBindings.FindActionIndex(["Use keycap default", "Archive chat Archive the current chat"], "Focus main chat") == -1);
+        Check("search result matches action with description", () =>
+            MicroBindings.FindActionIndex(["Use keycap default", "Focus main chat Focus the main chat window"], "Focus main chat") == 1);
+        Check("ambiguous native actions are rejected", () =>
+            MicroBindings.FindActionIndex(["Focus main chat First", "Focus main chat Second"], "Focus main chat") == -1);
+        Check("legacy fork backup restores the renamed Branch chat action", () =>
+            MicroBindings.FindActionIndex(["Branch chat Branch the current chat"], "Fork chat") == 0 &&
+            MicroBindings.SameAction("Branch chat", "Fork chat") && !MicroBindings.SameAction("Focus main chat", "Fork chat"));
+        Check("keycap default is selected only for an unassigned backup", () =>
+            MicroBindings.FindActionIndex(["Use keycap default", "Focus main chat Focus chat"], "Unassigned") == 0);
+        Check("keycap built-ins restore explicitly without substituting other actions", () =>
+            MicroBindings.ActionChoice("MIC1", "Push to talk") == "Use keycap default" &&
+            MicroBindings.ActionChoice("CODEX", "Send message") == "Use keycap default" &&
+            MicroBindings.ActionChoice("MIC1", "Focus main chat") == "Focus main chat" &&
+            MicroBindings.ActionChoice("BRANCH", "Push to talk") == "Push to talk");
         Check("partial model refresh cannot replace the full catalog", () => {
             var catalog = new ModelCatalog(Presets.KnownModels, null, true);
             try { catalog.WithRefresh(["GPT-6.1 Sol"]); return false; }
