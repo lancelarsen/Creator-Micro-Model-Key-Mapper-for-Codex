@@ -1,0 +1,11 @@
+<Project>
+  <PropertyGroup>
+    <MapperVersion Condition="'$(MapperVersion)' == ''">2026.12.12.001</MapperVersion>
+    <Version>$(MapperVersion)</Version>
+    <AssemblyVersion>$(MapperVersion)</AssemblyVersion>
+    <FileVersion>$(MapperVersion)</FileVersion>
+    <InformationalVersion>$(MapperVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <ApplicationDisplayVersion>$(MapperVersion)</ApplicationDisplayVersion>
+  </PropertyGroup>
+</Project>

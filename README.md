@@ -37,6 +37,14 @@ The mapped key highlights on the keyboard graphic before each model change. Code
 
 Unmapped keys are blank in the diagram. Mapped keys display the Codex logo. The diagram does not attempt to copy the native action labels or icons you customize inside Codex.
 
+## Install on Windows
+
+[Download CreatorMicroSetup.exe](https://github.com/lancelarsen/Creator-Micro-Model-Key-Mapper-for-Codex/releases/latest/download/CreatorMicroSetup.exe) and run it under your Windows account. Close the mapper editor first if you already have it open. The installer includes the runtime and keeps your saved assignments.
+
+Open **Settings → Check for Updates** to compare your version with the latest stable [GitHub release](https://github.com/lancelarsen/Creator-Micro-Model-Key-Mapper-for-Codex/releases/latest). When a newer installer is available, review the release notes and choose **Update Now**. The mapper verifies the download against GitHub’s SHA-256 digest before running the installer.
+
+The tray app checks at startup, daily, and after a failed model or settings operation. Checks are limited to once an hour unless you check manually. Clear **Automatically Check for Updates** in Settings to turn off background checks. Older builds without the updater need one manual installation.
+
 ## Requirements
 
 | Requirement | Details |
@@ -44,14 +52,14 @@ Unmapped keys are blank in the diagram. Mapped keys display the Codex logo. The 
 | Operating system | Windows 10 or 11, x64 |
 | Hardware | Creator Micro using the Codex input layer |
 | Codex | The Windows desktop app, signed in, with its model controls available |
-| Runtime | [.NET 10 Desktop Runtime](https://dotnet.microsoft.com/en-us/download/dotnet/10.0) for the background helper; the published editor includes its own runtime |
+| Runtime | Included in the Windows installer |
 | Building from source | .NET 10 SDK and the MAUI Windows workload |
 
 The original hardware setup uses **Input 4** for Codex. Input 1 sends ordinary letters and will not trigger these presets. Compatibility depends on the device exposing the vendor notifications used by Codex.
 
 The current window detection targets the installed WindowsApps OpenAI Codex package. Other distributions and future Codex UI changes may require integration updates.
 
-## Build and install
+## Build From Source
 
 Open PowerShell on Windows:
 
@@ -190,7 +198,11 @@ To restore all overridden keys, keep Codex open and run:
 
 Disable automatic startup in Settings, or run `scripts\Uninstall-Startup.ps1`. That script does not remove the application or your saved assignments.
 
-## Development and media capture
+## Publish a Release
+
+Run **Publish Windows Release** in GitHub Actions from `main`. The workflow builds both apps, runs the helper tests, packages the installer with Inno Setup 6, and publishes a release. Tags follow `vYYYY.MM.DD.NNN` using Central time. The first release each day starts at `001`.
+
+## Development and Media Capture
 
 ```powershell
 .\scripts\Publish.ps1

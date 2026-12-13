@@ -60,7 +60,7 @@ internal static class ModelSelector
                 CheckContext();
                 var power = WaitFor(() => FindVisible(root, ControlType.MenuItem, name => name == "Power"));
                 var track = power.FindFirst(TreeScope.Children, new PropertyCondition(AutomationElement.ControlTypeProperty, ControlType.Group))
-                    ?? throw new InvalidOperationException("The reasoning slider is unavailable.");
+                    ?? power; // Newer Codex exposes the slider directly as the Power item.
                 var rectangle = track.Current.BoundingRectangle;
                 if (rectangle.Width <= 0 || rectangle.Height <= 0) throw new InvalidOperationException("The reasoning slider has no clickable area.");
                 double inset = rectangle.Height / 2;
@@ -74,14 +74,21 @@ internal static class ModelSelector
             PressKey(0x1B);
             opened = false;
             stage = "verifying composer label";
-            string finalLabel = WaitFor(() => FindVisible(root, ControlType.Button, name => name == preset.Model + " " + state.Label || name == preset.Model + " " + preset.Effort)).Current.Name;
-            return finalLabel;
+            var final = WaitFor(() => FindVisible(root, ControlType.Button, name => MatchesComposer(name, preset)));
+            return Regex.Replace(final.Current.Name, @"\s+", " ");
         }
         catch (TimeoutException error) { throw new TimeoutException(error.Message + " Stage: " + stage, error); }
         finally
         {
             if (opened && GetForegroundWindow() == window && document.Current.Name == documentName) PressKey(0x1B);
         }
+    }
+
+    internal static bool MatchesComposer(string name, Preset preset)
+    {
+        var label = Regex.Replace(name, @"\s+", " ").Trim();
+        string prefix = preset.Model + " ";
+        return label.StartsWith(prefix, StringComparison.Ordinal) && EffortMatches(preset.Effort, label[prefix.Length..]);
     }
 
     private static PowerState? ReadPower(AutomationElement root, string model)
@@ -102,8 +109,8 @@ internal static class ModelSelector
         RequireForeground(window);
         var root = AutomationElement.FromHandle(window);
         if (FindVisible(root, ControlType.MenuItem, name => name == "Select model") != null) return;
-        var button = FindVisible(root, ControlType.Button, name => name.StartsWith("GPT-", StringComparison.Ordinal) || name.StartsWith("Default", StringComparison.Ordinal) || name == "Select effort")
-            ?? throw new InvalidOperationException("The active page does not have a model selector.");
+        var button = WaitFor(() => FindVisible(root, ControlType.Button, name => name.StartsWith("GPT-", StringComparison.Ordinal) || name.StartsWith("Default", StringComparison.Ordinal) || name == "Select effort"));
+        RequireForeground(window);
         Activate(button);
         WaitFor(() => FindVisible(root, ControlType.MenuItem, name => name == "Select model"));
     }

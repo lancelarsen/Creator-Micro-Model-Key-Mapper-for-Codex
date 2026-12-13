@@ -59,9 +59,10 @@
    </AbsoluteLayout>
    <VerticalStackLayout IsVisible="False"><Label x:Name="CatalogStatus"/><CheckBox x:Name="AutoRefresh" CheckedChanged="AutoChanged"/></VerticalStackLayout>
   </VerticalStackLayout></ScrollView>
-  <Grid x:Name="Footer" Grid.Row="2" Padding="20,8" ColumnDefinitions="*,Auto" ColumnSpacing="16">
+  <Grid x:Name="Footer" Grid.Row="2" Padding="20,8" ColumnDefinitions="*,Auto,*" ColumnSpacing="16">
    <Label x:Name="Status" Text="Connecting�" TextColor="{StaticResource Muted}" FontSize="12" VerticalOptions="Center"/>
-   <Button Grid.Column="1" Text="Created by Lance Larsen" Clicked="WebsiteClicked" BackgroundColor="#232429" BorderColor="#45464D" BorderWidth="1" CornerRadius="8" HeightRequest="34" Padding="12,0" FontSize="12"/>
+   <Label Grid.Column="1" Text="{x:Static local:App.VersionLabel}" TextColor="{StaticResource Muted}" FontSize="12" VerticalOptions="Center"/>
+   <Button Grid.Column="2" HorizontalOptions="End" Text="Created by Lance Larsen" Clicked="WebsiteClicked" BackgroundColor="#232429" BorderColor="#45464D" BorderWidth="1" CornerRadius="8" HeightRequest="34" Padding="12,0" FontSize="12"/>
   </Grid>
  </Grid>
 </ContentPage>

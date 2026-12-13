@@ -1,6 +1,7 @@
 namespace CreatorMicroEditor;
 public partial class App : Application
 {
+    public static string VersionLabel { get; } = "Version " + System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(App).Assembly.Location).ProductVersion;
     public App() { InitializeComponent(); UserAppTheme = AppTheme.Dark; }
     protected override Window CreateWindow(IActivationState? activationState)
     {

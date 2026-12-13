@@ -1,3 +1,4 @@
+using MicroPresets;
 using C = Microsoft.UI.Xaml.Controls;
 using X = Microsoft.UI.Xaml;
 using M = Microsoft.UI.Xaml.Media;
@@ -13,7 +14,7 @@ internal static class AboutDialog
     };
     internal static C.ContentDialog Create(X.XamlRoot root, string checkedAt, bool refreshOnOpen, bool launchOnStartup, bool enabled, Func<bool, bool, Task> changed)
     {
-        var content = new C.StackPanel { Spacing = 20, MaxWidth = 400 };
+        var content = new C.StackPanel { Spacing = 8, MaxWidth = 400 };
         var links = new C.StackPanel { Spacing = 8 };
         links.Children.Add(Link("\uE77B", "Lance Larsen", "Creator Â· LanceLarsen.com", "https://www.LanceLarsen.com"));
         links.Children.Add(Link(GitHubIcon(), "Open Source", "Explore the project on GitHub", "https://github.com/lancelarsen/Creator-Micro-Model-Key-Mapper-for-Codex"));
@@ -41,6 +42,7 @@ internal static class AboutDialog
         settingsHeading.Children.Add(new C.FontIcon { Glyph = "\uE713", FontFamily = new M.FontFamily("Segoe Fluent Icons"), FontSize = 26, Foreground = Accent });
         settingsHeading.Children.Add(settingsTitle); content.Children.Add(settingsHeading);
         content.Children.Add(new C.Border { Child = preferences, Padding = new X.Thickness(16), Background = Surface, CornerRadius = new X.CornerRadius(12) });
+        content.Children.Add(UpdateControls());
         content.Children.Add(links);
         content.Children.Add(Text("Independent community project. Codex is by OpenAI.", 11, Muted));
         var closeStyle = new X.Style(typeof(C.Button));
@@ -62,6 +64,55 @@ internal static class AboutDialog
         };
         return dialog;
     }
+
+    private static C.StackPanel UpdateControls()
+    {
+
+        var panel = new C.StackPanel { Spacing = 6 };
+        var check = new C.Button { Content = "Check for Updates", Foreground = Accent,
+            Background = Surface, BorderBrush = Brush(69, 70, 77), CornerRadius = new X.CornerRadius(8),
+            HorizontalAlignment = X.HorizontalAlignment.Stretch };
+        var result = Text(App.VersionLabel, 12, Muted);
+        result.HorizontalAlignment = X.HorizontalAlignment.Center;
+        var notes = new C.HyperlinkButton { Content = "View Release on GitHub",
+            HorizontalAlignment = X.HorizontalAlignment.Center, Visibility = X.Visibility.Collapsed };
+        var automatic = new C.CheckBox { Content = "Automatically Check for Updates", IsChecked = MapperUpdate.Automatic };
+        automatic.Click += (_, _) => {
+            try { MapperUpdate.Automatic = automatic.IsChecked == true; }
+            catch { automatic.IsChecked = MapperUpdate.Automatic; result.Text = "Couldn’t save update preference."; }
+        };
+        MapperUpdate? available = null;
+        check.Click += async (_, _) => {
+            check.IsEnabled = false;
+            try {
+                if (available != null) {
+                    result.Text = "Downloading and verifying update…";
+                    await available.Install();
+                    result.Text = "Installer started. The mapper will restart.";
+                    return;
+                }
+                notes.Visibility = X.Visibility.Collapsed;
+                result.Text = "Checking GitHub…";
+                var release = await MapperUpdate.Check();
+                if (release == null) { result.Text = "No stable release found on GitHub."; return; }
+                result.Text = release.Newer ? $"Update available · {release.Tag}" : "You’re up to date.";
+                if (release.Newer && release.Digest != null) {
+                    available = release;
+                    check.Content = "Update Now";
+                }
+                notes.NavigateUri = release.Notes;
+                notes.Visibility = X.Visibility.Visible;
+            }
+            catch { result.Text = available == null ? "Couldn’t check GitHub. Try again later." : "Update failed. Try again or open GitHub."; }
+            finally { check.IsEnabled = true; }
+        };
+        panel.Children.Add(automatic);
+        panel.Children.Add(check);
+        panel.Children.Add(result);
+        panel.Children.Add(notes);
+        return panel;
+    }
+
     private static C.Button? FindClose(X.DependencyObject parent)
     {
         for (int i = 0; i < M.VisualTreeHelper.GetChildrenCount(parent); i++) {

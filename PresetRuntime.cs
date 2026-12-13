@@ -48,6 +48,23 @@ internal static class PresetRuntime
         Process? worker = null;
         var decoder = new ReportDecoder();
         Process? settingsWindow = null;
+        DateTime nextCheck = DateTime.MinValue;
+        bool checking = false;
+        async void CheckUpdates()
+        {
+            if (checking || !MapperUpdate.Automatic || DateTime.UtcNow < nextCheck) return;
+            checking = true;
+            nextCheck = DateTime.UtcNow.AddHours(1);
+            try {
+                var update = await MapperUpdate.Check();
+                if (!exiting && MapperUpdate.Automatic && update?.Newer == true)
+                    Notify($"Update {update.Tag} available. Open Settings to review and install.");
+            } catch (Exception e) { if (!exiting) Log(new { kind = "update-check-error", message = e.Message }); }
+            finally { checking = false; }
+        }
+        using var updateTimer = new System.Windows.Forms.Timer { Interval = 86_400_000, Enabled = true };
+        updateTimer.Tick += (_, _) => CheckUpdates();
+        icon.BalloonTipClicked += (_, _) => ShowSettings();
         bool editorBusy = false, stopRequested = false;
         var assignmentItems = new List<ToolStripItem>();
         long lastPress = 0;
@@ -86,7 +103,7 @@ internal static class PresetRuntime
             }
             catch (Exception error)
             {
-                if (!exiting) { Log(new { kind = "selection-error", preset.Position, message = error.Message }); Notify(error.Message); }
+                if (!exiting) { Log(new { kind = "selection-error", preset.Position, message = error.Message }); Notify(error.Message); CheckUpdates(); }
             }
             finally
             {
@@ -162,7 +179,10 @@ internal static class PresetRuntime
                         default: throw new InvalidOperationException("Unsupported settings request.");
                     }
                     completion.SetResult(new(true, Assignments: PresetStore.Load(), Models: catalog.Models, CheckedAt: catalog.CheckedAt, RefreshOnOpen: catalog.RefreshOnOpen, LaunchOnStartup: StartupRegistration.Enabled));
-                } catch (Exception e) { completion.SetResult(new(false, e.Message)); }
+                } catch (Exception e) {
+                    if (request.Operation is "refresh" or "save") CheckUpdates();
+                    completion.SetResult(new(false, e.Message));
+                }
                 finally { editorBusy = false; }
             });
             return completion.Task;
@@ -203,6 +223,7 @@ internal static class PresetRuntime
             if (!working && !editorBusy) System.Windows.Forms.Application.ExitThread();
         }), null, Timeout.Infinite, executeOnlyOnce: true);
         Log(new { kind = "running", pid = Environment.ProcessId, positions = Presets.All.Where(p => p.Enabled).Select(p => p.Position).ToArray() });
+        dispatcher.BeginInvoke(() => CheckUpdates());
         if (showSettings) dispatcher.BeginInvoke(ShowSettings);
         try { System.Windows.Forms.Application.Run(); }
         finally

@@ -29,6 +29,12 @@ internal static class SelfTests
             MicroBindings.ActionChoice("CODEX", "Send message") == "Use keycap default" &&
             MicroBindings.ActionChoice("MIC1", "Focus main chat") == "Focus main chat" &&
             MicroBindings.ActionChoice("BRANCH", "Push to talk") == "Push to talk");
+        Check("Codex composer accepts spaced reasoning aliases only for the requested preset", () => {
+            var preset = Presets.Defaults()[3] with { Model = "GPT-6.3 Astra" };
+            return ModelSelector.MatchesComposer("GPT-6.3 Astra \u00a0 Light", preset)
+                && !ModelSelector.MatchesComposer("GPT-6.3 Astra High", preset)
+                && !ModelSelector.MatchesComposer("GPT-6 Astra Light", preset);
+        });
         Check("partial model refresh cannot replace the full catalog", () => {
             var catalog = new ModelCatalog(Presets.KnownModels, null, true);
             try { catalog.WithRefresh(["GPT-6.1 Sol"]); return false; }

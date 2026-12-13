@@ -1,0 +1,30 @@
+name: Publish Windows Release
+on: workflow_dispatch
+permissions:
+  contents: write
+concurrency: windows-release
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet workload install maui-windows
+      - run: ./scripts/Publish.ps1 -ReleaseBuild
+      - run: dotnet ./publish/CodexMicroPresets.dll --self-test
+      - name: Build Installer
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (!(Test-Path $compiler)) { choco install innosetup -y }
+          & $compiler scripts\Setup.iss
+      - name: Publish Stable Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = (Get-Item publish/CodexMicroPresets.exe).VersionInfo.ProductVersion
+          if ((Get-Item publish/editor/CreatorMicroEditor.exe).VersionInfo.ProductVersion -ne $version) { throw 'Version mismatch' }
+          gh release create "v$version" artifacts/CreatorMicroSetup.exe --target "$env:GITHUB_SHA" --generate-notes --latest
