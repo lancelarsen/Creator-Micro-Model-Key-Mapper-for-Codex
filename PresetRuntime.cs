@@ -65,6 +65,24 @@ internal static class PresetRuntime
         using var updateTimer = new System.Windows.Forms.Timer { Interval = 86_400_000, Enabled = true };
         updateTimer.Tick += (_, _) => CheckUpdates();
         icon.BalloonTipClicked += (_, _) => ShowSettings();
+        var health = new MappingHealth();
+        var warnings = new ToolStripMenuItem("Mapping Issues") { Visible = false };
+        menu.Items.Add(warnings);
+        void Report(string operation, string? warning)
+        {
+            if (warning == null && !health.Active.Any()) return;
+            var alert = health.Set(operation, warning);
+            if (warning != null && !alert) return;
+            while (warnings.DropDownItems.Count > 0) warnings.DropDownItems[0].Dispose();
+            foreach (var message in health.Active)
+                warnings.DropDownItems.Add(message, null, (_, _) => ShowSettings());
+            warnings.Visible = warnings.DropDownItems.Count > 0;
+            if (!alert) return;
+            Log(new { kind = "mapping-warning", operation, warning });
+            Notify(warning!);
+            CheckUpdates();
+        }
+        string[]? observedModels = null;
         bool editorBusy = false, stopRequested = false;
         var assignmentItems = new List<ToolStripItem>();
         long lastPress = 0;
@@ -98,12 +116,18 @@ internal static class PresetRuntime
                 string result = await output, error = await errors;
                 if (worker.ExitCode != 0) throw new InvalidOperationException(error.Trim());
                 Log(new { kind = "preset-selected", preset.Position, preset.Model, preset.Effort, result = result.Trim() });
+                Report(preset.Position, null);
                 string tooltip = $"{preset.Model} {preset.Effort}";
                 icon.Text = tooltip.Length > 63 ? tooltip[..63] : tooltip;
             }
             catch (Exception error)
             {
-                if (!exiting) { Log(new { kind = "selection-error", preset.Position, message = error.Message }); Notify(error.Message); CheckUpdates(); }
+                if (!exiting) {
+                    Log(new { kind = "selection-error", preset.Position, message = error.Message });
+                    var issue = MappingHealth.Diagnose(error.Message, $"{preset.Model} {preset.Effort}");
+                    if (issue != null) Report(preset.Position, issue);
+                    else { Notify(error.Message); CheckUpdates(); }
+                }
             }
             finally
             {
@@ -117,6 +141,7 @@ internal static class PresetRuntime
         menu.Items.Add(new ToolStripSeparator());
         void UpdateAssignmentMenu()
         {
+            if (observedModels != null) Report("missing", MappingHealth.Missing(Presets.All, observedModels));
             foreach (var item in assignmentItems) menu.Items.Remove(item);
             assignmentItems.Clear();
             foreach (var preset in Presets.All)
@@ -155,6 +180,9 @@ internal static class PresetRuntime
                             try {
                                 catalog = catalog.WithRefresh(await StaWork.Run(ModelSelector.ListAvailableModels));
                                 catalog.Save();
+                                observedModels = catalog.Models;
+                                Report("refresh", null);
+                                Report("missing", MappingHealth.Missing(Presets.All, observedModels));
                             }
                             finally {
                                 // Return to the mapper only if Codex still owns focus;
@@ -174,13 +202,20 @@ internal static class PresetRuntime
                             var after = Presets.WithAssignments(request.Assignments ?? []);
                             if (!PresetStore.Load().SequenceEqual(before)) throw new InvalidOperationException("Assignments changed. Close and reopen settings before saving.");
                             await StaWork.Run(() => { MicroBindings.SaveAssignments(before, after); return true; });
+                            Report("save", null);
+                            foreach (var change in after.Except(before)) Report(change.Position, null);
                             Presets.SetAll(after); UpdateAssignmentMenu();
                             catalog = catalog with { RefreshOnOpen = request.RefreshOnOpen }; catalog.Save(); break;
                         default: throw new InvalidOperationException("Unsupported settings request.");
                     }
                     completion.SetResult(new(true, Assignments: PresetStore.Load(), Models: catalog.Models, CheckedAt: catalog.CheckedAt, RefreshOnOpen: catalog.RefreshOnOpen, LaunchOnStartup: StartupRegistration.Enabled));
                 } catch (Exception e) {
-                    if (request.Operation is "refresh" or "save") CheckUpdates();
+                    if (request.Operation is "refresh" or "save") {
+                        Log(new { kind = "editor-error", request.Operation, message = e.Message });
+                        var issue = MappingHealth.Diagnose(e.Message, request.Operation == "refresh" ? "Refresh Models" : "saving your mappings");
+                        if (issue != null) Report(request.Operation, issue);
+                        else CheckUpdates();
+                    }
                     completion.SetResult(new(false, e.Message));
                 }
                 finally { editorBusy = false; }

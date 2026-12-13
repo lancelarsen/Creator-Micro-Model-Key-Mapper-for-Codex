@@ -22,7 +22,7 @@ internal sealed record MapperUpdate(string Tag, Version Number, string? Digest)
         }
     }
     internal bool Newer => Number > typeof(MapperUpdate).Assembly.GetName().Version!;
-    internal Uri Notes => new($"https://github.com/{Repo}/releases/tag/{Tag}");
+    internal static Uri Releases => new($"https://github.com/{Repo}/releases");
     internal static async Task<MapperUpdate?> Check()
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));

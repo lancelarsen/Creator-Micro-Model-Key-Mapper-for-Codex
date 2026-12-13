@@ -7,6 +7,24 @@ internal static class SelfTests
     public static void Run()
     {
         int passed = 0;
+        var health = new MappingHealth();
+        Check("repeat alerts suppressed until recovery", () =>
+            health.Set("H", "issue") && !health.Set("H", "issue") &&
+            health.Set("I", "other") && !health.Set("H", null) &&
+            health.Active.Single() == "other" && health.Set("H", "issue"));
+        Check("focus errors do not suggest an incompatible update", () =>
+            MappingHealth.Diagnose("Focus Codex and try again.", "refresh") == null);
+        Check("control changes suggest checking for updates", () =>
+            MappingHealth.Diagnose("Codex did not expose the expected model control. Stage: picker", "selection")!.Contains("updates"));
+        Check("changed keypad layout triggers a warning", () =>
+            MappingHealth.Diagnose("The keypad preview does not have the expected K/L/M row.", "save") != null);
+        Check("restoration failure takes priority over control errors", () =>
+            MappingHealth.Diagnose("Some Codex keys could not be restored. Missing expected model control.", "save")!.Contains("restored"));
+        Check("only active missing models trigger alerts", () => {
+            Preset[] keys = [new("H", "1", "Astra", "Low", 1), new("I", "2", "Sol", "High", 3, false)];
+            return MappingHealth.Missing(keys, ["ASTRA"]) == null &&
+                MappingHealth.Missing(keys, ["Luna"])!.Contains("Astra");
+        });
         void Check(string name, Func<bool> test)
         {
             if (!test()) throw new InvalidOperationException("FAIL: " + name);
